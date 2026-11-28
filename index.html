@@ -1,0 +1,1021 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Student Expense Tracker & AI Financial Advisor</title>
+<!-- Chart.js draws the graphs (needs internet; the rest of the app works without it) -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<!-- Supabase client: handles login + cloud database -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<style>
+/* ===== Colours: light theme, then dark theme ===== */
+:root{--bg:#f5f6fa;--card:#fff;--text:#1c2233;--muted:#64708a;--line:#e3e7f0;--accent:#4f46e5;--good:#15803d;--warn:#b45309;--bad:#b91c1c}
+body.dark{--bg:#0f1320;--card:#181e30;--text:#e8ebf5;--muted:#98a2bd;--line:#2a3249;--accent:#818cf8;--good:#4ade80;--warn:#fbbf24;--bad:#f87171}
+*{box-sizing:border-box}
+body{margin:0;font-family:Inter,system-ui,Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--text);line-height:1.5}
+aside{position:fixed;top:0;bottom:0;left:0;width:220px;background:var(--card);border-right:1px solid var(--line);padding:16px;overflow-y:auto;z-index:5}
+aside h1{font-size:17px;color:var(--accent);margin:0 0 16px}
+nav button{display:block;width:100%;text-align:left;background:none;color:var(--text);border:0;padding:9px 12px;border-radius:8px;margin-bottom:2px}
+nav button.active{background:var(--accent);color:#fff}
+main{margin-left:220px;padding:24px;max-width:1200px}
+h2{margin:0 0 16px}h3{margin:0 0 10px;font-size:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:16px}
+.grid .card{margin:0}.grid{margin-bottom:16px}
+.two{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.big{font-size:24px;font-weight:700;font-variant-numeric:tabular-nums}
+.muted{color:var(--muted);font-size:13px}
+.good{color:var(--good)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+input,select,button,textarea{font:inherit}
+input,select{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--text)}
+label{font-size:13px;color:var(--muted);display:block}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;align-items:end}
+button{cursor:pointer;background:var(--accent);color:#fff;border:1px solid var(--accent);border-radius:8px;padding:8px 14px}
+button.ghost{background:transparent;color:var(--text);border-color:var(--line)}
+button.small{padding:3px 9px;font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
+.row input,.row select{width:auto}
+.table{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line)}
+.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bar{height:9px;background:var(--line);border-radius:9px;overflow:hidden;margin:5px 0}
+.bar i{display:block;height:100%;background:var(--accent)}
+.chart{position:relative;height:260px}
+.banner{background:#fef3c7;color:#78350f;border-radius:8px;padding:10px 14px;margin-bottom:16px}
+#toast{position:fixed;right:16px;bottom:16px;padding:12px 18px;border-radius:8px;background:#15803d;color:#fff;display:none;z-index:20;max-width:90vw}
+#menuBtn{display:none}
+#acct{margin:14px 0;padding:10px;border:1px solid var(--line);border-radius:10px}
+#acct button{margin-top:6px}
+#authModal{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:30;padding:16px}
+#authModal.open{display:flex}
+#authModal .card{width:100%;max-width:380px;margin:0}
+#authModal label{margin-bottom:10px}
+@media(max-width:800px){
+  aside{transform:translateX(-100%);transition:.25s}
+  body.menu aside{transform:none}
+  main{margin-left:0;padding:16px}
+  #menuBtn{display:inline-block;margin-bottom:12px}
+}
+@media print{aside,#menuBtn,.noprint,#toast,.banner button{display:none!important}main{margin:0}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<aside>
+  <h1>Smart Expense Tracker</h1>
+  <nav id="nav"></nav>
+  <div id="acct"></div>
+  <button class="ghost" id="themeBtn" type="button">Light / Dark</button>
+</aside>
+<main>
+  <button id="menuBtn" type="button">☰ Menu</button>
+  <div id="banner"></div>
+  <div id="view">Loading...</div>
+  <noscript>Please enable JavaScript to use this app.</noscript>
+</main>
+<div id="authModal" role="dialog" aria-modal="true" aria-label="Sign in">
+  <form class="card" id="authForm" data-form="auth">
+    <h3>Sign in to save your data online</h3>
+    <label>Email<input name="email" type="email" required autocomplete="email" maxlength="100"></label>
+    <label>Password (min 8 characters)<input name="password" type="password" required minlength="8" autocomplete="current-password" maxlength="72"></label>
+    <div class="row">
+      <button>Sign in</button>
+      <button type="button" class="ghost" id="signUpBtn">Create account</button>
+      <button type="button" class="ghost" id="closeAuth">Cancel</button>
+    </div>
+    <div id="authMsg" class="muted" role="status"></div>
+  </form>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+"use strict";
+/* ==========================================================
+   1. CONSTANTS  (EDIT YOUR DETAILS HERE)
+   ========================================================== */
+const STUDENT = { name: "[YOUR NAME]", scholar: "[YOUR SCHOLAR NUMBER]", subject: "FOCP (CSE-1003)" };
+
+const CATEGORIES = ["Food and snacks","Food delivery","Restaurants and cafes","Shopping","Entertainment",
+  "Transportation","Academic expenses","Subscriptions","Social activities","Personal care",
+  "Mobile and internet","Miscellaneous"];
+const SUBCATS = { "Food and snacks": ["Meals","Snacks","Fast food","Tea, coffee, cold drinks"],
+                  "Transportation": ["Bus","Metro","Auto","Cab","Fuel"] };
+const SOURCES = ["Pocket money","Scholarship","Part-time","Freelancing","Gift","Other"];
+const PAYMENTS = ["UPI","Cash","Debit card","Credit card","Bank transfer"];
+const OPTIONAL = ["Shopping","Entertainment","Restaurants and cafes","Food delivery","Social activities","Miscellaneous","Subscriptions"];
+const PAGES = ["Home","Dashboard","Expenses","Income","Analysis","Budget","Savings","Advisor","Reports","Profile"];
+
+// All detection limits are kept in one place so they are easy to change
+const RULES = { increasePct:25, increaseMin:20000, smallMax:10000, smallCount:8, deliveryCount:6,
+  restaurantCount:4, snackShare:10, repeatCount:4, unplannedCount:3, cabCount:4, weekendPct:30, unusualTimes:2.5 };
+
+/* ==========================================================
+   2. SMALL HELPER FUNCTIONS
+   ========================================================== */
+const $ = (selector) => document.querySelector(selector);
+// Money is stored in paise (whole numbers) to avoid decimal errors
+const toPaise = (rupees) => Math.round(Number(rupees) * 100);
+const rs = (paise) => (paise < 0 ? "−₹" : "₹") + (Math.abs(paise) / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 });
+// Stops user text from being treated as HTML
+const esc = (text) => String(text ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const sum = (list) => list.reduce((total, item) => total + item.amount, 0);
+const percent = (part, whole) => whole > 0 ? part / whole * 100 : null;
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parseDate = (s) => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const addDays = (s, n) => { const d = parseDate(s); d.setDate(d.getDate() + n); return iso(d); };
+const daysIn = (month) => { const [y,m] = month.split("-").map(Number); return new Date(y, m, 0).getDate(); };
+const shiftMonth = (month, n) => { const [y,m] = month.split("-").map(Number); return iso(new Date(y, m-1+n, 1)).slice(0,7); };
+const options = (list, chosen) => list.map(x => `<option ${x === chosen ? "selected" : ""}>${esc(x)}</option>`).join("");
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+
+function toast(message, isError) {
+  const box = $("#toast");
+  box.textContent = message;
+  box.style.background = isError ? "#b91c1c" : "#15803d";
+  box.style.display = "block";
+  clearTimeout(box.timer);
+  box.timer = setTimeout(() => box.style.display = "none", 3500);
+}
+
+/* ==========================================================
+   3. DATA STORAGE
+   Real data -> localStorage (stays after refresh)
+   Demo data -> sessionStorage (removed when the tab closes)
+   ========================================================== */
+const emptyData = () => ({
+  profile: { name:"", email:"", allowance:0, otherIncome:0, target:0 },
+  transactions: [], budgets: {}, goals: [], reviews: {}
+});
+const memory = {}; // used only if the browser blocks storage
+function readStore(store, key) {
+  try { return window[store].getItem(key); } catch (e) { return memory[key] ?? null; }
+}
+function writeStore(store, key, value) {
+  try { value === null ? window[store].removeItem(key) : window[store].setItem(key, value); return true; }
+  catch (e) { memory[key] = value; return false; }
+}
+let isDemo = readStore("sessionStorage", "set_demo_on") === "yes";
+let data = loadData();
+
+function loadData() {
+  const text = readStore(isDemo ? "sessionStorage" : "localStorage", isDemo ? "set_demo" : "set_data");
+  if (!text) return emptyData();
+  try { return Object.assign(emptyData(), JSON.parse(text)); }
+  catch (e) { setTimeout(() => toast("Saved data could not be read.", true)); return emptyData(); }
+}
+function save() {
+  const ok = writeStore(isDemo ? "sessionStorage" : "localStorage", isDemo ? "set_demo" : "set_data", JSON.stringify(data));
+  if (!ok) toast("The browser blocked saving. Data will be lost on refresh.", true);
+  queuePush(); // also send to the cloud (does nothing if not signed in)
+}
+
+/* ==========================================================
+   4. DEMO DATA (fictional)
+   ========================================================== */
+const DEMO_TODAY = "2026-11-30";
+function makeDemoData() {
+  const d = emptyData();
+  d.profile = { name:"Demo Student", email:"demo@example.com", allowance:1000000, otherIncome:0, target:150000 };
+  // add(month, day, rupees, description, category, subcategory, planned)
+  const add = (month, day, rupees, description, category, subcategory = "", planned = true) =>
+    d.transactions.push({ id:newId(), type:"expense", amount:toPaise(rupees), description, category, subcategory,
+      date:`${month}-${pad(day)}`, method: day % 4 === 0 ? "Cash" : "UPI", notes:"", planned });
+
+  ["2026-09","2026-10","2026-11"].forEach((month, index) => {
+    const k = [0.92, 0.9, 1][index]; // older months spend a little less
+    const r = (x) => Math.round(x * k);
+    d.transactions.push({ id:newId(), type:"income", amount:1000000, description:"Monthly pocket money",
+      category:"Pocket money", subcategory:"", date:`${month}-01`, method:"Bank transfer", notes:"", planned:true });
+    // Food = 2500
+    [3,10,17,24].forEach(day => add(month, day, r(200), "Mess extra meal", "Food and snacks", "Meals"));
+    [2,6,9,13,16,20,23].forEach(day => add(month, day, r(150), "Online food order", "Food delivery", "", false));
+    [7,21,28].forEach(day => add(month, day, r(200), "Cafe visit", "Restaurants and cafes"));
+    add(month, 14, r(50), "Chai point", "Restaurants and cafes");
+    // Snacks = 800
+    [1,4,5,8,11,12,15,18,19,22].forEach(day => add(month, day, r(80), "Canteen snacks", "Food and snacks", "Snacks"));
+    // Shopping 1500, transport 1000, entertainment 900
+    add(month, 8, r(700), "T-shirt", "Shopping", "", false);
+    add(month, 15, r(500), "Phone cover and cable", "Shopping", "", false);
+    add(month, 27, r(300), "Accessories", "Shopping", "", false);
+    [5,12,19,26].forEach(day => add(month, day, r(150), "Cab ride", "Transportation", "Cab"));
+    [2,9,16,23].forEach(day => add(month, day, r(100), "Bus recharge", "Transportation", "Bus"));
+    [7,14,28].forEach(day => add(month, day, r(300), "Movie and games", "Entertainment", "", false));
+    // Academic 700, other 600
+    add(month, 6, r(450), "Reference book", "Academic expenses");
+    add(month, 18, r(250), "Printouts and stationery", "Academic expenses");
+    add(month, 3, 149, "Music subscription", "Subscriptions");
+    add(month, 10, 299, "Mobile recharge", "Mobile and internet");
+    add(month, 25, 600 - 149 - 299, "Laundry", "Miscellaneous");
+  });
+  d.budgets["2026-11"] = { total:850000, weekly:220000, categories:{ "Food and snacks":180000, "Shopping":120000, "Entertainment":100000, "Transportation":120000 } };
+  d.goals = [
+    { id:newId(), name:"Emergency savings", target:1500000, date:"2027-06-30", emergency:true, contributions:[{date:"2026-10-02",amount:100000},{date:"2026-11-02",amount:100000}] },
+    { id:newId(), name:"Headphones", target:300000, date:"2027-01-31", emergency:false, contributions:[{date:"2026-11-05",amount:50000}] }
+  ];
+  return d;
+}
+function startDemo() {
+  isDemo = true; writeStore("sessionStorage", "set_demo_on", "yes");
+  data = makeDemoData(); save(); show("Dashboard"); toast("Demo mode started.");
+}
+function clearDemo() {
+  writeStore("sessionStorage", "set_demo_on", null); writeStore("sessionStorage", "set_demo", null);
+  isDemo = false; data = loadData(); if (user) startSync(user); show("Home"); toast("Demo data cleared.");
+}
+
+/* ==========================================================
+   5. FINANCIAL CALCULATIONS
+   ========================================================== */
+const today = () => isDemo ? DEMO_TODAY : iso(new Date());
+const thisMonth = () => today().slice(0,7);
+const inRange = (from, to, type = "expense") => data.transactions.filter(t => t.type === type && t.date >= from && t.date <= to);
+const monthTx = (month, type = "expense") => inRange(month + "-01", month + "-31", type);
+
+// Adds up amounts group by group, e.g. one total per category
+function groupTotals(list, key = "category") {
+  const totals = {};
+  for (const t of list) totals[t[key]] = (totals[t[key]] || 0) + t.amount;
+  return totals;
+}
+const sortedTotals = (list) => Object.entries(groupTotals(list)).sort((a,b) => b[1] - a[1]);
+const goalSaved = (goal) => sum(goal.contributions);
+const totalSaved = () => data.goals.reduce((s,g) => s + goalSaved(g), 0);
+const savedInMonth = (month) => sum(data.goals.flatMap(g => g.contributions).filter(c => c.date.startsWith(month)));
+
+// Up to 3 earlier months that have expenses
+function pastMonths() {
+  return [1,2,3].map(n => shiftMonth(thisMonth(), -n)).filter(m => monthTx(m).length > 0);
+}
+// Forecast = spent so far + past monthly average × share of month left
+function forecast(category) {
+  const match = (list) => category ? list.filter(t => t.category === category) : list;
+  const month = thisMonth(), day = Number(today().slice(8)), total = daysIn(month);
+  const spent = sum(match(inRange(month + "-01", today())));
+  const history = pastMonths();
+  if (history.length) {
+    const average = history.reduce((s,m) => s + sum(match(monthTx(m))), 0) / history.length;
+    return Math.round(spent + average * (total - day) / total);
+  }
+  return day > 7 ? Math.round(spent / day * total) : null; // null = not enough data
+}
+
+function budgetStatus(spent, limit) {
+  const used = percent(spent, limit);
+  if (used === null) return null;
+  if (used > 100) return { used, cls:"bad", text:"Exceeded" };
+  if (used >= 90) return { used, cls:"bad", text:"Warning: 90% or more used" };
+  if (used >= 70) return { used, cls:"warn", text:"Caution: 70% or more used" };
+  return { used, cls:"good", text:"On track" };
+}
+function budgetBar(label, spent, limit) {
+  const s = budgetStatus(spent, limit);
+  if (!s) return "";
+  return `<div><b>${esc(label)}</b>: ${rs(spent)} of ${rs(limit)}
+    <div class="bar"><i style="width:${Math.min(100,s.used)}%;background:var(--${s.cls})"></i></div>
+    <div class="${s.cls} muted">${s.used.toFixed(0)}% · ${s.text}</div></div>`;
+}
+function budgetAlerts() {
+  const month = thisMonth(), budget = data.budgets[month];
+  if (!budget) return [];
+  const spent = groupTotals(monthTx(month)), weekStart = startOfWeek(today());
+  const checks = [["Monthly budget", sum(monthTx(month)), budget.total],
+    ["This week", sum(inRange(weekStart, today())), budget.weekly],
+    ...Object.entries(budget.categories).map(([c,limit]) => [c, spent[c] || 0, limit])];
+  return checks.map(([name, used, limit]) => ({ name, s: budgetStatus(used, limit) })).filter(x => x.s && x.s.used >= 70);
+}
+function startOfWeek(date) { // weeks start on Monday
+  return addDays(date, -((parseDate(date).getDay() + 6) % 7));
+}
+
+/* ==========================================================
+   6. RULE-BASED SPENDING ANALYSIS
+   Each finding: problem, evidence, reason, solution, saving
+   ========================================================== */
+function findProblems() {
+  const month = thisMonth(), list = inRange(month + "-01", today()), total = sum(list), found = [];
+  const add = (id, title, evidence, why, fix, saving, extra = {}) =>
+    found.push({ id:`${id}_${month}`, title, evidence, why, fix, saving:Math.round(saving), ...extra });
+  const where = (test) => list.filter(test);
+
+  // 1. Category increase compared with the same days of last month
+  const prev = shiftMonth(month, -1), day = Number(today().slice(8));
+  const lastDay = day === daysIn(month) ? daysIn(prev) : Math.min(day, daysIn(prev));
+  const before = groupTotals(inRange(prev + "-01", `${prev}-${pad(lastDay)}`));
+  for (const [cat, now] of sortedTotals(list)) {
+    const old = before[cat] || 0;
+    if (old > 0 && now - old >= RULES.increaseMin && percent(now - old, old) >= RULES.increasePct)
+      add("increase_" + cat, `${cat} spending increased by ${percent(now-old,old).toFixed(0)}%`, where(t => t.category === cat),
+        `You spent ${rs(now)} against ${rs(old)} on the same days last month.`, "Check which new purchases caused the rise.", now - old);
+  }
+  // 2. Frequent small purchases in the last 30 days
+  const small = inRange(addDays(today(), -29), today()).filter(t => t.amount <= RULES.smallMax);
+  const groups = {};
+  small.forEach(t => { const k = t.subcategory || t.category; (groups[k] = groups[k] || []).push(t); });
+  for (const [name, items] of Object.entries(groups))
+    if (items.length >= RULES.smallCount)
+      add("small_" + name, `Frequent small purchases: ${name}`, items,
+        `${items.length} purchases of ₹100 or less added up to ${rs(sum(items))} in 30 days.`, "Set a weekly cash limit for these.", sum(items) * 0.25);
+  // 3-5. Delivery, restaurants and snack habits
+  const delivery = where(t => t.category === "Food delivery");
+  if (delivery.length > RULES.deliveryCount)
+    add("delivery", "Frequent food delivery", delivery, `${delivery.length} delivery orders cost ${rs(sum(delivery))}. Delivery adds fees.`,
+      "Replace one order in four with a mess or canteen meal.", sum(delivery) * 0.25);
+  const cafes = where(t => t.category === "Restaurants and cafes");
+  if (cafes.length > RULES.restaurantCount)
+    add("cafes", "Frequent restaurant or cafe visits", cafes, `${cafes.length} visits cost ${rs(sum(cafes))}.`, "Plan a fixed number of outings.", sum(cafes) * 0.25);
+  for (const sub of ["Snacks","Fast food","Tea, coffee, cold drinks"]) {
+    const items = where(t => t.subcategory === sub), share = percent(sum(items), total);
+    if (share > RULES.snackShare)
+      add("food_" + sub, `High spending on ${sub.toLowerCase()}`, items,
+        `You spent ${rs(sum(items))}, which is ${share.toFixed(0)}% of this month's spending.`,
+        `Reducing this by 25% could save about ${rs(Math.round(sum(items)*0.25))}.`, sum(items) * 0.25);
+  }
+  // 6. Repeated purchases (same description)
+  const names = {};
+  list.filter(t => !["Transportation","Academic expenses"].includes(t.category) && t.subcategory !== "Meals") // essentials are skipped
+    .forEach(t => { const k = t.description.trim().toLowerCase(); (names[k] = names[k] || []).push(t); });
+  for (const [name, items] of Object.entries(names))
+    if (items.length >= RULES.repeatCount)
+      add("repeat_" + name, `Repeated purchase: ${items[0].description}`, items,
+        `Bought ${items.length} times for ${rs(sum(items))}.`, "Skip one in every four, if it is not essential.",
+        sum(items) * Math.floor(items.length / 4) / items.length);
+  // 7. Unplanned shopping and entertainment
+  for (const cat of ["Shopping","Entertainment"]) {
+    const items = where(t => t.category === cat && !t.planned);
+    if (items.length >= RULES.unplannedCount)
+      add("unplanned_" + cat, `Unplanned ${cat.toLowerCase()}`, items, `${items.length} unplanned purchases cost ${rs(sum(items))}.`,
+        "Wait 24 hours before buying anything unplanned.", sum(items) * 0.5);
+  }
+  // 8. Costly transport
+  const cabs = where(t => t.subcategory === "Cab"), travel = where(t => t.category === "Transportation");
+  if (cabs.length >= RULES.cabCount && sum(cabs) > sum(travel) / 2)
+    add("cabs", "Cabs are your main transport cost", cabs, `Cabs cost ${rs(sum(cabs))} of ${rs(sum(travel))}.`, "Use bus, metro or a shared auto when you can.", sum(cabs) * 0.25);
+  // 9. Subscriptions: the student must say whether they are used
+  where(t => t.category === "Subscriptions").forEach(t =>
+    add("sub_" + t.id, `Do you still use "${t.description}"?`, [t], "Unused subscriptions renew every month.",
+      "If you have not used it in 30 days, cancel it.", t.amount, { question:true }));
+  // 10. Unusually large expense (review only)
+  list.forEach(t => {
+    const same = data.transactions.filter(x => x.type === "expense" && x.category === t.category).map(x => x.amount).sort((a,b) => a-b);
+    if (same.length < 5) return;
+    const mid = Math.floor(same.length / 2), median = same.length % 2 ? same[mid] : (same[mid-1] + same[mid]) / 2;
+    if (t.amount > median * RULES.unusualTimes)
+      add("unusual_" + t.id, `Unusually large ${t.category} expense`, [t], `It is more than ${RULES.unusualTimes} times your typical amount.`, "Check that it was needed.", 0);
+  });
+  // 11. Over budget
+  const budget = data.budgets[month];
+  if (budget) for (const [cat, limit] of Object.entries(budget.categories)) {
+    const items = where(t => t.category === cat);
+    if (limit > 0 && sum(items) > limit)
+      add("over_" + cat, `${cat} budget exceeded`, items, `Spent ${rs(sum(items))} against a limit of ${rs(limit)}.`, "Pause optional purchases in this category.", sum(items) - limit);
+  }
+  return found;
+}
+// Total saving where each transaction is counted only once (its largest saving)
+function potentialSaving(findings) {
+  const best = {};
+  for (const f of findings) {
+    const evidenceTotal = sum(f.evidence);
+    if (!evidenceTotal) continue;
+    for (const t of f.evidence) best[t.id] = Math.max(best[t.id] || 0, t.amount * Math.min(1, f.saving / evidenceTotal));
+  }
+  return Math.round(Object.values(best).reduce((a,b) => a+b, 0));
+}
+// Subscription questions count only after the student confirms them
+const activeFindings = () => findProblems().filter(f => data.reviews[f.id] !== "dismissed" && (!f.question || data.reviews[f.id] === "confirmed"));
+
+function weekendPattern() {
+  const month = thisMonth(), day = Number(today().slice(8));
+  let weekend = 0, weekday = 0, weekendDays = 0, weekdayDays = 0;
+  for (let d = 1; d <= day; d++) {
+    const date = `${month}-${pad(d)}`, spent = sum(inRange(date, date)), w = parseDate(date).getDay();
+    if (w === 0 || w === 6) { weekend += spent; weekendDays++; } else { weekday += spent; weekdayDays++; }
+  }
+  const a = weekendDays ? weekend / weekendDays : 0, b = weekdayDays ? weekday / weekdayDays : 0;
+  return { weekend:Math.round(a), weekday:Math.round(b), high: b > 0 && a >= b * (1 + RULES.weekendPct/100) };
+}
+
+/* ==========================================================
+   7. FINANCIAL HEALTH SCORE (0 to 100)
+   ========================================================== */
+function healthScore() {
+  const month = thisMonth(), now = today(), day = Number(now.slice(8));
+  const all = data.transactions.filter(t => t.type === "expense" && t.date <= now);
+  const first = all.map(t => t.date).sort()[0];
+  if (!first || (parseDate(now) - parseDate(first)) / 86400000 < 13) return null; // needs 14 days
+  const list = inRange(month + "-01", now), spent = sum(list), income = sum(monthTx(month, "income"));
+  const budget = data.budgets[month], parts = [];
+  const clamp = (x) => Math.max(0, Math.min(1, x));
+  const part = (name, max, ratio, reason, tip) => parts.push({ name, max, points: ratio === null ? null : max * clamp(ratio), reason, tip });
+
+  if (budget && budget.total) {
+    const over = Math.max(0, percent(spent, budget.total) - 100);
+    part("Budget management", 25, 1 - 0.02*over, `${percent(spent,budget.total).toFixed(0)}% of monthly budget used.`, "Stay within your monthly budget.");
+  } else part("Budget management", 25, null, "No monthly budget set.", "Set a budget on the Budget page.");
+
+  const expected = forecast();
+  if (income > 0 && data.profile.target > 0 && expected !== null) {
+    const saving = percent(income - expected, income), goal = percent(data.profile.target, income);
+    part("Savings", 25, saving / goal, `Projected savings ${saving.toFixed(0)}%, target ${goal.toFixed(0)}%.`, "Reduce optional spending to reach your target.");
+  } else part("Savings", 25, null, "Needs income and a savings target.", "Record income and set a target.");
+
+  const weeks = [0,1,2,3].filter(w => addDays(now, -(w*7+6)) >= first).map(w => sum(inRange(addDays(now, -(w*7+6)), addDays(now, -w*7))));
+  const mean = weeks.reduce((a,b) => a+b, 0) / (weeks.length || 1);
+  if (weeks.length >= 2 && mean > 0) {
+    const cv = Math.sqrt(weeks.reduce((s,x) => s + (x-mean)**2, 0) / weeks.length) / mean;
+    part("Expense consistency", 15, 1 - cv, `Weekly spending varies by about ${(cv*100).toFixed(0)}%.`, "Spread spending evenly across weeks.");
+  } else part("Expense consistency", 15, null, "Needs two full weeks.", "Keep recording expenses.");
+
+  const findings = findProblems().filter(f => f.saving > 0);
+  const confirmed = findings.filter(f => data.reviews[f.id] === "confirmed");
+  const reviewed = findings.some(f => data.reviews[f.id]);
+  if (spent > 0 && (reviewed || !findings.length)) {
+    const share = percent(potentialSaving(confirmed), spent);
+    part("Unnecessary spending", 15, 1 - share/25, `Confirmed avoidable spending: ${share.toFixed(0)}%.`, "Act on the findings you confirmed.");
+  } else part("Unnecessary spending", 15, null, "No findings reviewed yet.", "Review findings in Analysis.");
+
+  const months = [month, ...pastMonths()].filter(m => monthTx(m).length);
+  const average = months.reduce((s,m) => s + sum(monthTx(m)), 0) / (months.length || 1);
+  const fund = data.goals.filter(g => g.emergency).reduce((s,g) => s + goalSaved(g), 0);
+  part("Emergency savings", 10, average > 0 ? fund / (3*average) : null, `Emergency fund: ${rs(fund)}. Goal: 3 months of expenses.`, "Add a small amount to an emergency goal.");
+
+  const allowance = ((budget && budget.total) || Math.max(0, income - data.profile.target)) / daysIn(month);
+  if (allowance > 0) {
+    let within = 0;
+    for (let d = 1; d <= day; d++) {
+      const date = `${month}-${pad(d)}`;
+      if (sum(inRange(date, date).filter(t => t.category !== "Academic expenses")) <= allowance) within++;
+    }
+    part("Spending discipline", 10, within/day, `${within} of ${day} days were within ${rs(Math.round(allowance))}.`, "Check your daily limit before spending.");
+  } else part("Spending discipline", 10, null, "Needs a budget or income.", "Set a monthly budget.");
+
+  const used = parts.filter(p => p.points !== null);
+  const max = used.reduce((s,p) => s + p.max, 0);
+  return { score: max ? Math.round(used.reduce((s,p) => s + p.points, 0) / max * 100) : null, parts };
+}
+
+/* ==========================================================
+   8. BUDGET SUGGESTION
+   ========================================================== */
+function suggestBudget() {
+  const months = pastMonths().length ? pastMonths() : [thisMonth()];
+  const plan = {};
+  for (const cat of CATEGORIES) {
+    const avg = months.reduce((s,m) => s + sum(monthTx(m).filter(t => t.category === cat)), 0) / months.length;
+    if (avg > 0) plan[cat] = Math.round(avg);
+  }
+  const income = sum(monthTx(thisMonth(), "income")) || data.profile.allowance + data.profile.otherIncome;
+  const available = Math.max(0, income - data.profile.target);
+  let excess = Object.values(plan).reduce((a,b) => a+b, 0) - available;
+  // Cut optional categories first, then the rest, in proportion
+  for (const group of [OPTIONAL, CATEGORIES.filter(c => !OPTIONAL.includes(c))]) {
+    const total = group.reduce((s,c) => s + (plan[c] || 0), 0);
+    if (excess <= 0 || !total) continue;
+    const cut = Math.min(excess, total);
+    group.forEach(c => { if (plan[c]) plan[c] = Math.floor(plan[c] * (1 - cut/total)); });
+    excess -= cut;
+  }
+  return plan;
+}
+
+/* ==========================================================
+   9. MONEY ADVISOR (rule based, no AI model is connected)
+   To add a real AI later, replace only the answer() function.
+   ========================================================== */
+const QUESTIONS = ["Where am I spending too much?","How can I save ₹1,000 this month?","Why does my money finish before the month ends?",
+  "How much should I spend on food?","Which expenses should I reduce?","Am I spending more than last month?",
+  "Can I afford a purchase of ₹2,000?","How can I manage my next month's pocket money?"];
+
+function answer(question) {
+  const q = question.toLowerCase(), month = thisMonth(), list = inRange(month + "-01", today());
+  if (!list.length) return ["Add some expenses for this month first, so I have data to analyse."];
+  const spent = sum(list), income = sum(monthTx(month, "income")), top = sortedTotals(list);
+  const ideas = activeFindings().filter(f => f.saving > 0).sort((a,b) => b.saving - a.saving);
+  const ideaLines = ideas.slice(0,4).map(f => `${f.title}: save about ${rs(f.saving)}. ${f.fix}`);
+
+  if (q.includes("afford")) {
+    const match = q.replace(/,/g,"").match(/\d+(\.\d+)?/);
+    if (!match) return ["Tell me the price, for example: Can I afford ₹2000?"];
+    const price = toPaise(match[0]), expected = forecast();
+    if (!income || expected === null) return ["I need this month's income and more expense history to answer."];
+    const keep = Math.max(data.profile.target, savedInMonth(month));
+    const free = income - expected - keep;
+    return [free >= price ? `Yes, based on your records. About ${rs(free - price)} would still be free.` : `Not comfortably. You are short by about ${rs(price - free)}.`,
+      `Income ${rs(income)} − spent ${rs(spent)} − expected remaining spending ${rs(expected-spent)} − savings to keep ${rs(keep)} = ${rs(free)}.`];
+  }
+  if (q.includes("next month") || q.includes("manage")) {
+    const plan = suggestBudget();
+    return [`Keep ${rs(data.profile.target)} aside for savings on day one. Suggested limits:`,
+      ...Object.entries(plan).sort((a,b) => b[1]-a[1]).map(([c,v]) => `${c}: ${rs(v)}`)];
+  }
+  if (q.includes("food")) {
+    const cats = ["Food and snacks","Food delivery","Restaurants and cafes"];
+    const food = sum(list.filter(t => cats.includes(t.category))), plan = suggestBudget();
+    const limit = cats.reduce((s,c) => s + (plan[c] || 0), 0);
+    return [`Suggested food budget: ${rs(limit)} a month.`, `You have spent ${rs(food)} on food this month (${percent(food,spent).toFixed(0)}% of spending).`,
+      "This uses your past spending, trimmed to fit your income and savings target."];
+  }
+  if (q.includes("last month") || q.includes("more than")) {
+    const prev = shiftMonth(month,-1), day = Number(today().slice(8));
+    const end = day === daysIn(month) ? daysIn(prev) : Math.min(day, daysIn(prev));
+    const old = sum(inRange(prev+"-01", `${prev}-${pad(end)}`));
+    if (!old) return ["There are no records for the same days of last month."];
+    return [`${spent > old ? "Yes" : "No"}. This month: ${rs(spent)}. Same days last month: ${rs(old)} (${((spent-old)/old*100).toFixed(1)}% change).`];
+  }
+  if (q.includes("finish") || q.includes("why")) {
+    const w = weekendPattern();
+    return [`Your biggest categories are ${top.slice(0,3).map(([c,v]) => `${c} (${rs(v)})`).join(", ")}.`,
+      `Average weekday spending is ${rs(w.weekday)}; weekend spending is ${rs(w.weekend)}.`,
+      income ? `You have used ${percent(spent,income).toFixed(0)}% of this month's income.` : "Record your income to compare it with spending.", ...ideaLines.slice(0,2)];
+  }
+  if (q.includes("save")) {
+    const match = q.replace(/,/g,"").match(/\d+/), need = toPaise(match ? match[0] : 1000);
+    const possible = potentialSaving(ideas);
+    if (!ideas.length) return ["I found no clear saving opportunity yet."];
+    return [possible >= need ? `Your records show up to ${rs(possible)} of possible savings, enough for ${rs(need)}.` : `I can identify about ${rs(possible)}, which is less than ${rs(need)}.`,
+      ...ideaLines, "These apply to a normal month. Money already spent cannot be saved."];
+  }
+  if (q.includes("reduce")) return ideaLines.length ? ["Start with these:", ...ideaLines] : ["No clear problem found. Check the largest category in Analysis."];
+  if (q.includes("too much") || q.includes("spending"))
+    return ["Your highest spending this month:", ...top.slice(0,5).map(([c,v]) => `${c}: ${rs(v)} (${percent(v,spent).toFixed(0)}%)`)];
+  return ["I can answer only about: top spending, saving money, running out of money, food budget, expenses to reduce, last month, affordability, and next month's plan."];
+}
+
+/* ==========================================================
+   10. CHARTS
+   ========================================================== */
+let charts = [];
+function drawChart(id, type, labels, values) {
+  const canvas = document.getElementById(id);
+  if (!canvas) return;
+  if (!window.Chart) { canvas.parentElement.innerHTML = '<p class="muted">Charts need an internet connection (Chart.js).</p>'; return; }
+  const css = getComputedStyle(document.body), text = css.getPropertyValue("--muted").trim();
+  const colours = ["#4f46e5","#0891b2","#16a34a","#ca8a04","#dc2626","#9333ea","#db2777","#ea580c","#65a30d","#0284c7","#7c3aed","#64748b"];
+  charts.push(new Chart(canvas, { type, data:{ labels, datasets:[{ label:"₹ spent", data:values.map(v => v/100),
+    backgroundColor: type === "doughnut" ? colours : "#6366f1" }] },
+    options:{ responsive:true, maintainAspectRatio:false, color:text,
+      plugins:{ legend:{ display:type === "doughnut", position:"right", labels:{ color:text } } },
+      scales: type === "doughnut" ? {} : { x:{ ticks:{color:text} }, y:{ beginAtZero:true, ticks:{color:text} } } } }));
+}
+
+/* ==========================================================
+   11. PAGES  (each function returns HTML for one screen)
+   ========================================================== */
+let page = "Home", filter = "month", customFrom = "", customTo = "", editing = null;
+const search = { text:"", category:"All", sort:"Newest" };
+let reportMonth = "", chat = [];
+
+const card = (title, body) => `<section class="card"><h3>${title}</h3>${body}</section>`;
+const stat = (label, value, note = "") => `<div class="card"><div class="muted">${label}</div><div class="big">${value}</div><div class="muted">${note}</div></div>`;
+const empty = (text) => `<p class="muted">${text}</p>`;
+const field = (label, name, type = "text", value = "", extra = "") =>
+  `<label>${label}<input name="${name}" type="${type}" value="${esc(value)}" ${extra}></label>`;
+const money = (label, name, value = "", required = "") =>
+  field(label, name, "number", value === "" ? "" : value/100, `min="0" step="0.01" max="10000000" ${required}`);
+
+const views = {
+Home: () => `<section class="card">
+  <h2>Smart Student Expense Tracker & AI Financial Advisor</h2>
+  <p><b>Student Name:</b> ${esc(STUDENT.name)}<br><b>Scholar Number:</b> ${esc(STUDENT.scholar)}<br><b>Subject:</b> ${esc(STUDENT.subject)}</p>
+  <p>Track pocket money, understand spending habits and find realistic ways to save.</p>
+  <div class="row"><button data-action="demo">Try demo</button><button class="ghost" data-page="Profile">Set up my profile</button></div>
+  <p class="muted">This version saves your records only in this browser. It has no login, so anyone using this browser can see them.</p></section>`,
+
+Dashboard: () => {
+  const now = today(), month = thisMonth();
+  let from = month + "-01", to = now;
+  if (filter === "today") from = now;
+  if (filter === "week") from = startOfWeek(now);
+  if (filter === "custom") { from = customFrom || from; to = customTo || now; }
+  const spent = inRange(from, to), income = sum(inRange(from, to, "income")), out = sum(spent);
+  const budget = data.budgets[month], h = healthScore(), next = forecast();
+  const monthIncome = sum(monthTx(month,"income")), saving = percent(income - out, income);
+  const risky = budget && next !== null ? Object.entries(budget.categories).filter(([c,l]) => l > 0 && forecast(c) > l).map(x => x[0]) : [];
+  const recent = [...data.transactions].sort((a,b) => b.date.localeCompare(a.date)).slice(0,6);
+  return `<h2>Dashboard</h2>
+  <div class="row">${[["today","Today"],["week","This week"],["month","This month"],["custom","Custom"]].map(([k,l]) =>
+    `<button class="${filter===k?"":"ghost"}" data-action="filter" data-id="${k}">${l}</button>`).join("")}
+    ${filter === "custom" ? `<input type="date" aria-label="From" data-change="from" value="${from}"><input type="date" aria-label="To" data-change="to" value="${to}">` : ""}</div>
+  ${from > to ? `<p class="bad">The start date is after the end date.</p>` : ""}
+  <div class="grid">${stat("Income", rs(income))}${stat("Expenses", rs(out))}
+    ${stat("Remaining balance", rs(income-out), saving === null ? "No income in this period" : `Savings ${saving.toFixed(1)}%`)}
+    ${stat("Total savings in goals", rs(totalSaved()))}
+    ${stat("Health score (month)", h && h.score !== null ? h.score + "/100" : "—", h ? "Educational indicator" : "Needs 14 days of records")}
+    ${stat("Expected month expenses", next === null ? "—" : rs(next), next === null ? "Not enough data" : `Estimated balance ${rs(monthIncome-next)}`)}</div>
+  ${card("This month's budget", budget && budget.total ? budgetBar("Monthly", sum(monthTx(month)), budget.total) +
+    budgetAlerts().map(a => `<div class="${a.s.cls}">⚠ ${esc(a.name)}: ${a.s.text}</div>`).join("") +
+    (risky.length ? `<p class="warn">Likely to exceed: ${risky.map(esc).join(", ")}</p>` : "") : empty("No budget set. Add one on the Budget page."))}
+  <div class="grid two">${card("Spending breakdown", spent.length ? `<div class="chart"><canvas id="c1"></canvas></div>` : empty("No expenses in this period."))}
+    ${card("Daily spending (this month)", `<div class="chart"><canvas id="c2"></canvas></div>`)}</div>
+  ${card("Monthly spending (last 6 months)", `<div class="chart"><canvas id="c3"></canvas></div>`)}
+  ${card("Recent transactions", txTable(recent, false))}`;
+},
+
+Expenses: () => txPage("expense"),
+Income: () => txPage("income"),
+
+Analysis: () => {
+  const month = thisMonth(), list = inRange(month+"-01", today()), total = sum(list);
+  if (!list.length) return `<h2>Analysis</h2>${card("No data yet", empty("Add expenses for this month to see analysis."))}`;
+  const findings = findProblems(), w = weekendPattern(), h = healthScore();
+  const foodCats = ["Food and snacks","Food delivery","Restaurants and cafes"];
+  const food = list.filter(t => foodCats.includes(t.category));
+  const foodRows = [...["Meals","Snacks","Fast food","Tea, coffee, cold drinks"].map(s => [s, food.filter(t => t.subcategory === s)]),
+    ["Food delivery", food.filter(t => t.category === "Food delivery")], ["Restaurants and cafes", food.filter(t => t.category === "Restaurants and cafes")]];
+  const prevDelivery = sum(monthTx(shiftMonth(month,-1)).filter(t => t.category === "Food delivery"));
+  const delivery = sum(food.filter(t => t.category === "Food delivery"));
+  const subs = sum(list.filter(t => t.category === "Subscriptions"));
+  const top = sortedTotals(list);
+  return `<h2>Analysis (this month)</h2>
+  <div class="grid">${stat("Top category", esc(top[0][0]), rs(top[0][1]))}${stat("Subscriptions", rs(subs))}
+    ${stat("Weekend daily average", rs(w.weekend), `Weekdays ${rs(w.weekday)}${w.high ? " · weekends are much higher" : ""}`)}
+    ${stat("Possible monthly saving", rs(potentialSaving(activeFindings())), "Estimate, counted once per purchase")}</div>
+  ${card("Category spending", `<div class="table"><table><tr><th>Category</th><th class="num">Amount</th><th class="num">Share</th></tr>${top.map(([c,v]) =>
+    `<tr><td>${esc(c)}</td><td class="num">${rs(v)}</td><td class="num">${percent(v,total).toFixed(1)}%</td></tr>`).join("")}</table></div>`)}
+  ${card("Food spending analyzer", `<div class="table"><table><tr><th>Type</th><th class="num">Purchases</th><th class="num">Amount</th></tr>${foodRows.map(([n,l]) =>
+    `<tr><td>${n}</td><td class="num">${l.length}</td><td class="num">${rs(sum(l))}</td></tr>`).join("")}</table></div>
+    <p>Total food spending: <b>${rs(sum(food))}</b></p>
+    ${prevDelivery ? `<p>Food delivery ${delivery >= prevDelivery ? "increased" : "decreased"} by ${Math.abs((delivery-prevDelivery)/prevDelivery*100).toFixed(0)}% compared with all of last month.</p>` : ""}`)}
+  <h3>Possibly avoidable expenses (you decide)</h3>
+  ${findings.length ? findings.map(f => { const state = data.reviews[f.id];
+    return `<section class="card"><h3>${esc(f.title)} ${state ? `<span class="muted">(${state})</span>` : ""}</h3>
+    <p><b>Why it matters:</b> ${esc(f.why)}<br><b>Solution:</b> ${esc(f.fix)}<br><b>Estimated saving:</b> ${f.saving ? rs(f.saving) : "Review only"}</p>
+    <details><summary>Evidence (${f.evidence.length} transactions)</summary>${txTable(f.evidence, false)}</details>
+    <div class="row"><button class="small" data-action="confirm" data-id="${esc(f.id)}">${f.question ? "I did not use it" : "Yes, avoidable"}</button>
+    <button class="small ghost" data-action="dismiss" data-id="${esc(f.id)}">${f.question ? "I use it" : "No, it was needed"}</button></div></section>`; }).join("")
+    : card("All clear", empty("No rule was triggered."))}
+  ${card("Financial health score", h ? `<div class="big">${h.score ?? "—"} / 100</div>${h.parts.map(p =>
+    `<p><b>${p.name}: ${p.points === null ? "Not enough data" : p.points.toFixed(1) + " / " + p.max}</b>
+    ${p.points === null ? "" : `<span class="bar" style="display:block"><i style="width:${p.points/p.max*100}%"></i></span>`}
+    <span class="muted">${esc(p.reason)} ${p.points === null || p.points < p.max*0.8 ? "Tip: " + p.tip : ""}</span></p>`).join("")}
+    <p class="muted">Educational spending indicator only. It is not a credit score or professional financial assessment.</p>` : empty("The score needs 14 days of expense records."))}`;
+},
+
+Budget: () => {
+  const month = thisMonth(), b = data.budgets[month] || { total:0, weekly:0, categories:{} }, spent = groupTotals(monthTx(month));
+  return `<h2>Budget planner (${month})</h2>
+  <form class="card" data-form="budget"><div class="form">${money("Monthly budget (₹)","total",b.total || "")}${money("Weekly budget (₹)","weekly",b.weekly || "")}
+    ${CATEGORIES.map((c,i) => money(c + " (₹)", "c" + i, b.categories[c] || "")).join("")}</div>
+    <div class="row" style="margin:12px 0 0"><button>Save budget</button><button type="button" class="ghost" data-action="suggest">Fill suggested amounts</button></div>
+    <p class="muted">Suggestions use past spending, adjusted to your income and savings target. Review them, then save.</p></form>
+  ${card("Budget use", [budgetBar("Monthly", sum(monthTx(month)), b.total), budgetBar("This week", sum(inRange(startOfWeek(today()), today())), b.weekly),
+    ...Object.entries(b.categories).map(([c,l]) => budgetBar(c, spent[c] || 0, l))].join("") || empty("Save a budget to track it here."))}`;
+},
+
+Savings: () => `<h2>Savings goals</h2>
+  <form class="card" data-form="goal"><div class="form">${field("Goal name","name","text","",'required maxlength="60" placeholder="Laptop"')}
+    ${money("Target amount (₹)","target","","required")}${field("Target date","date","date","","required")}
+    <label>Emergency fund?<select name="emergency"><option>No</option><option>Yes</option></select></label><button>Add goal</button></div></form>
+  <div class="grid two">${data.goals.map(g => { const saved = goalSaved(g), p = percent(saved, g.target);
+    return `<section class="card"><h3>${esc(g.name)}</h3><div class="bar"><i style="width:${Math.min(100,p)}%"></i></div>
+    <p>Target: ${rs(g.target)}<br>Saved: ${rs(saved)}<br>Remaining: ${rs(Math.max(0,g.target-saved))}<br>Target date: ${esc(g.date)}<br>Progress: ${p.toFixed(1)}%</p>
+    <form class="row" data-form="contribute" data-id="${esc(g.id)}"><input name="amount" type="number" min="0.01" step="0.01" max="10000000" placeholder="Add ₹" aria-label="Amount to add" required><button class="small">Add money</button>
+    <button type="button" class="small ghost" data-action="deleteGoal" data-id="${esc(g.id)}">Delete</button></form></section>`; }).join("")}</div>
+  ${data.goals.length ? "" : card("No goals yet", empty("Create your first goal above."))}`,
+
+Advisor: () => `<h2>Your AI Money Advisor</h2>
+  <div class="banner">Rule-based insights. No AI model is connected. Answers are calculated from your records.</div>
+  <div class="row">${QUESTIONS.map((q,i) => `<button class="ghost small" data-action="ask" data-id="${i}">${q}</button>`).join("")}</div>
+  <form class="row" data-form="ask"><input name="q" placeholder="Type a question" aria-label="Your question" required maxlength="200" style="flex:1"><button>Ask</button></form>
+  ${chat.map(c => card(esc(c.q), `<ul>${c.a.map(x => `<li>${esc(x)}</li>`).join("")}</ul>`)).join("")}`,
+
+Reports: () => {
+  const month = reportMonth || thisMonth(), list = monthTx(month), income = sum(monthTx(month,"income")), out = sum(list);
+  const all = data.transactions.filter(t => t.date.startsWith(month)).sort((a,b) => a.date.localeCompare(b.date));
+  return `<h2>Monthly report: ${month}</h2>
+  <div class="row noprint"><input type="month" aria-label="Report month" data-change="report" value="${month}">
+    <button data-action="csv">Export CSV (all history)</button><button class="ghost" data-action="print">Print summary</button></div>
+  <div class="grid">${stat("Income", rs(income))}${stat("Expenses", rs(out))}${stat("Balance", rs(income-out), income ? `Savings ${percent(income-out,income).toFixed(1)}%` : "")}</div>
+  ${card("Category report", out ? `<table><tr><th>Category</th><th class="num">Amount</th><th class="num">Share</th></tr>${sortedTotals(list).map(([c,v]) =>
+    `<tr><td>${esc(c)}</td><td class="num">${rs(v)}</td><td class="num">${percent(v,out).toFixed(1)}%</td></tr>`).join("")}</table>` : empty("No expenses in this month."))}
+  ${card("Transaction history", txTable(all, false))}`;
+},
+
+Profile: () => { const p = data.profile; return `<h2>Student profile</h2>
+  <form class="card" data-form="profile"><div class="form">${field("Name","name","text",p.name,'required maxlength="60"')}${field("Email","email","email",p.email,'maxlength="100"')}
+    ${money("Monthly pocket money (₹)","allowance",p.allowance || "")}${money("Other monthly income (₹)","otherIncome",p.otherIncome || "")}
+    ${money("Monthly savings target (₹)","target",p.target || "")}<button>Save profile</button></div>
+    <p class="muted">These amounts are used for planning. Dashboard totals count only income you record on the Income page.</p></form>
+  ${card("Data", isDemo ? `<button data-action="clearDemo">Clear demo data</button>` : `<button class="ghost" data-action="wipe">Delete all my data</button>`)}`; }
+};
+
+function txTable(list, actions) {
+  if (!list.length) return empty("No transactions to show.");
+  return `<div class="table"><table><tr><th>Date</th><th>Description</th><th>Category</th><th>Method</th><th class="num">Amount</th>${actions ? "<th>Actions</th>" : ""}</tr>
+  ${list.map(t => `<tr><td>${esc(t.date)}</td><td>${esc(t.description)}${t.notes ? `<div class="muted">${esc(t.notes)}</div>` : ""}</td>
+    <td>${esc(t.category)}${t.subcategory ? " · " + esc(t.subcategory) : ""}</td><td>${esc(t.method)}</td>
+    <td class="num ${t.type === "income" ? "good" : ""}">${t.type === "income" ? "+" : ""}${rs(t.amount)}</td>
+    ${actions ? `<td><button class="small ghost" data-action="edit" data-id="${esc(t.id)}">Edit</button> <button class="small ghost" data-action="delete" data-id="${esc(t.id)}">Delete</button></td>` : ""}</tr>`).join("")}</table></div>`;
+}
+
+// One page builder is shared by Expenses and Income
+function txPage(type) {
+  const isExpense = type === "expense", cats = isExpense ? CATEGORIES : SOURCES;
+  const t = data.transactions.find(x => x.id === editing) || { date:today(), category:cats[0], method:"UPI", planned:true, amount:"" };
+  const subs = SUBCATS[t.category] || [];
+  return `<h2>${isExpense ? "Expenses" : "Income"}</h2>
+  <form class="card" data-form="tx" data-type="${type}"><h3>${editing ? "Edit" : "Add"} ${type}</h3><div class="form">
+    ${money("Amount (₹)","amount",t.amount,"required")}
+    ${field("Description","description","text",t.description || "",'required maxlength="80"')}
+    <label>${isExpense ? "Category" : "Source"}<select name="category" data-change="category">${options(cats,t.category)}</select></label>
+    ${isExpense ? `<label>Subcategory<select name="subcategory" ${subs.length ? "" : "disabled"}>${options(subs,t.subcategory)}</select></label>` : ""}
+    ${field("Date","date","date",t.date,'required min="2000-01-01" max="2100-12-31"')}
+    <label>Payment method<select name="method">${options(PAYMENTS,t.method)}</select></label>
+    ${isExpense ? `<label>Was this planned?<select name="planned">${options(["Yes","No"],t.planned ? "Yes" : "No")}</select></label>` : ""}
+    ${field("Notes (optional)","notes","text",t.notes || "",'maxlength="200"')}
+    <button>${editing ? "Update" : "Add"}</button>${editing ? `<button type="button" class="ghost" data-action="cancel">Cancel</button>` : ""}</div></form>
+  <section class="card"><h3>History</h3><div class="row">
+    <input placeholder="Search..." aria-label="Search" data-input="search" value="${esc(search.text)}">
+    <select aria-label="Filter category" data-change="filterCategory">${options(["All",...cats],search.category)}</select>
+    <select aria-label="Sort" data-change="sort">${options(["Newest","Oldest","Highest","Lowest"],search.sort)}</select></div>
+    <div id="history">${historyHtml(type)}</div></section>`;
+}
+// Searching, filtering and sorting
+function historyHtml(type) {
+  const text = search.text.toLowerCase();
+  const list = data.transactions.filter(t => t.type === type)
+    .filter(t => search.category === "All" || t.category === search.category)
+    .filter(t => `${t.description} ${t.notes} ${t.category}`.toLowerCase().includes(text));
+  const order = { Newest:(a,b) => b.date.localeCompare(a.date), Oldest:(a,b) => a.date.localeCompare(b.date),
+    Highest:(a,b) => b.amount - a.amount, Lowest:(a,b) => a.amount - b.amount };
+  list.sort(order[search.sort]);
+  return `<p>Total shown: <b>${rs(sum(list))}</b> (${list.length} records)</p>` + txTable(list, true);
+}
+
+/* ==========================================================
+   12. SHOWING A PAGE
+   ========================================================== */
+function show(name) {
+  if (name !== page) { editing = null; search.text = ""; search.category = "All"; }
+  page = name; render(); window.scrollTo(0,0);
+  document.body.classList.remove("menu");
+}
+function render() {
+  charts.forEach(c => c.destroy()); charts = [];
+  $("#nav").innerHTML = PAGES.map(p => `<button class="${p === page ? "active" : ""}" data-page="${p}">${p}</button>`).join("");
+  $("#banner").innerHTML = isDemo ? `<div class="banner"><b>DEMO MODE:</b> all data is fictional. "Today" is ${DEMO_TODAY}. <button class="small" data-action="clearDemo">Clear demo data</button></div>` : "";
+  $("#view").innerHTML = views[page]();
+  if (page !== "Dashboard") return;
+  const month = thisMonth();
+  let from = month + "-01", to = today();
+  if (filter === "today") from = to;
+  if (filter === "week") from = startOfWeek(to);
+  if (filter === "custom") { from = customFrom || from; to = customTo || to; }
+  const cats = sortedTotals(inRange(from,to));
+  if (cats.length) drawChart("c1","doughnut",cats.map(x => x[0]),cats.map(x => x[1]));
+  const days = Array.from({length:Number(today().slice(8))}, (_,i) => `${month}-${pad(i+1)}`);
+  drawChart("c2","bar",days.map(d => d.slice(8)),days.map(d => sum(inRange(d,d))));
+  const months = [5,4,3,2,1,0].map(n => shiftMonth(month,-n));
+  drawChart("c3","bar",months,months.map(m => sum(monthTx(m))));
+}
+
+/* ==========================================================
+   13. EVENT HANDLING
+   ========================================================== */
+const actions = {
+  demo: startDemo,
+  clearDemo,
+  filter: (id) => { filter = id; render(); },
+  edit: (id) => { editing = id; render(); window.scrollTo(0,0); },
+  cancel: () => { editing = null; render(); },
+  delete: (id) => { if (!confirm("Delete this transaction?")) return;
+    data.transactions = data.transactions.filter(t => t.id !== id); if (editing === id) editing = null; save(); render(); toast("Transaction deleted."); },
+  deleteGoal: (id) => { if (!confirm("Delete this goal and its saved amount?")) return;
+    data.goals = data.goals.filter(g => g.id !== id); save(); render(); toast("Goal deleted."); },
+  confirm: (id) => { data.reviews[id] = "confirmed"; save(); render(); },
+  dismiss: (id) => { data.reviews[id] = "dismissed"; save(); render(); },
+  suggest: () => { const plan = suggestBudget(); const form = $('[data-form="budget"]');
+    CATEGORIES.forEach((c,i) => form.elements["c"+i].value = plan[c] ? (plan[c]/100).toFixed(2) : "");
+    const total = Object.values(plan).reduce((a,b) => a+b, 0);
+    form.elements.total.value = (total/100).toFixed(2); form.elements.weekly.value = (total/daysIn(thisMonth())*7/100).toFixed(2);
+    toast(total ? "Suggestions filled. Press Save budget." : "Add expenses and income first.", !total); },
+  ask: (i) => { chat.unshift({ q:QUESTIONS[i], a:answer(QUESTIONS[i]) }); render(); },
+  csv: exportCSV,
+  print: () => window.print(),
+  wipe: () => { if (!confirm("Delete ALL your saved data? This cannot be undone.")) return; data = emptyData(); save(); render(); toast("All data deleted."); }
+};
+
+function exportCSV() {
+  if (!data.transactions.length) return toast("There is nothing to export.", true);
+  // Quotes protect commas; the leading ' stops spreadsheet formulas
+  const cell = (v) => { let s = String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return `"${s.replace(/"/g,'""')}"`; };
+  const rows = [["Date","Type","Description","Category","Subcategory","Payment method","Amount (INR)","Notes"],
+    ...data.transactions.map(t => [t.date,t.type,t.description,t.category,t.subcategory,t.method,(t.amount/100).toFixed(2),t.notes])];
+  const blob = new Blob(["﻿" + rows.map(r => r.map(cell).join(",")).join("\r\n")], { type:"text/csv" });
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(blob); link.download = isDemo ? "demo-transactions.csv" : "transactions.csv";
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+// Reads a rupee amount from a form. Returns paise, or null if invalid.
+function amountFrom(value, allowZero) {
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0 || n > 10000000) return null;
+  const p = toPaise(n);
+  return p === 0 && !allowZero ? null : p;
+}
+
+const forms = {
+  tx: (v, form) => {
+    const amount = amountFrom(v.amount), description = v.description.trim();
+    if (amount === null) return toast("Enter an amount greater than zero.", true);
+    if (!description) return toast("Enter a description.", true);
+    const record = { id: editing || newId(), type:form.dataset.type, amount, description, category:v.category,
+      subcategory:v.subcategory || "", date:v.date, method:v.method, notes:v.notes.trim(), planned:v.planned !== "No" };
+    const index = data.transactions.findIndex(t => t.id === record.id);
+    index >= 0 ? data.transactions[index] = record : data.transactions.push(record);
+    editing = null; save(); render(); toast(index >= 0 ? "Transaction updated." : "Transaction added.");
+  },
+  budget: (v) => {
+    const total = amountFrom(v.total || 0, true), weekly = amountFrom(v.weekly || 0, true), categories = {};
+    for (let i = 0; i < CATEGORIES.length; i++) {
+      const x = amountFrom(v["c"+i] || 0, true);
+      if (x === null) return toast("Budgets cannot be negative.", true);
+      if (x) categories[CATEGORIES[i]] = x;
+    }
+    if (total === null || weekly === null) return toast("Budgets cannot be negative.", true);
+    data.budgets[thisMonth()] = { total, weekly, categories }; save(); render(); toast("Budget saved.");
+  },
+  goal: (v) => {
+    const target = amountFrom(v.target);
+    if (target === null || !v.name.trim()) return toast("Enter a name and a target above zero.", true);
+    data.goals.push({ id:newId(), name:v.name.trim(), target, date:v.date, emergency:v.emergency === "Yes", contributions:[] });
+    save(); render(); toast("Goal added.");
+  },
+  contribute: (v, form) => {
+    const amount = amountFrom(v.amount), goal = data.goals.find(g => g.id === form.dataset.id);
+    if (amount === null || !goal) return toast("Enter an amount greater than zero.", true);
+    goal.contributions.push({ date:today(), amount }); save(); render(); toast("Savings added.");
+  },
+  profile: (v) => {
+    const allowance = amountFrom(v.allowance || 0, true), otherIncome = amountFrom(v.otherIncome || 0, true), target = amountFrom(v.target || 0, true);
+    if ([allowance, otherIncome, target].includes(null) || !v.name.trim()) return toast("Check the name and amounts.", true);
+    data.profile = { name:v.name.trim(), email:v.email.trim(), allowance, otherIncome, target }; save(); render(); toast("Profile saved.");
+  },
+  ask: (v) => { chat.unshift({ q:v.q, a:answer(v.q) }); render(); }
+};
+
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button");
+  if (!button) return;
+  if (button.id === "menuBtn") return document.body.classList.toggle("menu");
+  if (button.id === "themeBtn") {
+    const dark = document.body.classList.toggle("dark");
+    writeStore("localStorage", "set_theme", dark ? "dark" : "light"); return render();
+  }
+  if (button.dataset.page) return show(button.dataset.page);
+  if (button.dataset.action) actions[button.dataset.action](button.dataset.id);
+});
+document.addEventListener("submit", (e) => {
+  e.preventDefault();
+  forms[e.target.dataset.form](Object.fromEntries(new FormData(e.target)), e.target);
+});
+document.addEventListener("input", (e) => {
+  if (e.target.dataset.input === "search") { search.text = e.target.value; $("#history").innerHTML = historyHtml(page.startsWith("Inc") ? "income" : "expense"); }
+});
+document.addEventListener("change", (e) => {
+  const kind = e.target.dataset.change, value = e.target.value;
+  if (!kind) return;
+  if (kind === "category") { // update the subcategory list without redrawing the form
+    const sub = e.target.form.elements.subcategory;
+    if (sub) { sub.innerHTML = options(SUBCATS[value] || []); sub.disabled = !SUBCATS[value]; }
+    return;
+  }
+  if (kind === "from") customFrom = value;
+  if (kind === "to") customTo = value;
+  if (kind === "report") reportMonth = value;
+  if (kind === "filterCategory") search.category = value;
+  if (kind === "sort") search.sort = value;
+  if (kind === "filterCategory" || kind === "sort") $("#history").innerHTML = historyHtml(page === "Income" ? "income" : "expense");
+  else render();
+});
+
+
+/* ==========================================================
+   14. CLOUD SYNC (Supabase)
+   The app still saves to localStorage first (instant, works offline).
+   When signed in, a copy is pushed to Supabase in the background.
+   ========================================================== */
+const SUPABASE_URL = "PASTE_YOUR_PROJECT_URL_HERE";      // e.g. https://abcdxyz.supabase.co
+const SUPABASE_KEY = "PASTE_YOUR_ANON_PUBLIC_KEY_HERE";  // the "anon" / "publishable" key (safe to be public)
+
+const sb = (!SUPABASE_URL.startsWith("PASTE") && window.supabase) ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+let user = null, syncText = "", pushTimer = null, pushing = false, pushAgain = false;
+
+function renderAcct() {
+  const box = $("#acct");
+  if (!sb) { box.innerHTML = `<div class="muted">Cloud sync is off. Data stays on this device only.</div>`; return; }
+  box.innerHTML = user
+    ? `<div class="muted" style="word-break:break-all">${esc(user.email)}</div><div class="muted">${esc(syncText)}</div><button class="ghost small" id="outBtn" type="button">Sign out</button>`
+    : `<div class="muted">Guest: data is only on this device.</div><button class="small" id="inBtn" type="button">Sign in / Sign up</button>`;
+}
+function setSync(text) { syncText = text; renderAcct(); }
+
+function queuePush() {
+  if (!sb || !user || isDemo) return;
+  writeStore("localStorage", "set_dirty", "1");
+  setSync("Saving...");
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(pushNow, 1200); // wait a moment so quick edits are sent together
+}
+async function pushNow() {
+  if (!sb || !user || isDemo) return;
+  if (pushing) { pushAgain = true; return; }
+  pushing = true; clearTimeout(pushTimer);
+  try {
+    const snapshot = JSON.stringify(data);
+    const { error } = await sb.from("user_data").upsert({ user_id: user.id, data: JSON.parse(snapshot), updated_at: new Date().toISOString() });
+    if (error) throw error;
+    if (JSON.stringify(data) === snapshot) { writeStore("localStorage", "set_dirty", null); setSync("Saved to cloud ✓"); }
+    else pushAgain = true;
+  } catch (e) {
+    setSync("Offline. Will retry...");
+    pushTimer = setTimeout(pushNow, 15000);
+  }
+  pushing = false;
+  if (pushAgain) { pushAgain = false; pushNow(); }
+}
+
+async function startSync(u) {
+  user = u;
+  if (isDemo) { setSync("Paused during demo"); closeAuth(); return; }
+  setSync("Syncing...");
+  try {
+    const { data: row, error } = await sb.from("user_data").select("data").eq("user_id", u.id).maybeSingle();
+    if (error) throw error;
+    const cloud = row && row.data && Object.keys(row.data).length ? row.data : null;
+    const dirty = readStore("localStorage", "set_dirty") === "1";
+    const owner = readStore("localStorage", "set_owner");
+    const localHas = data.transactions.length > 0 || data.goals.length > 0 || !!data.profile.name;
+    let useCloud = !!cloud;
+    if (cloud && dirty && owner === u.id) useCloud = false;                 // unsent edits from this device win
+    else if (cloud && owner !== u.id && localHas)                           // guest data on this device vs data in the account
+      useCloud = confirm("This account already has saved data online.\n\nOK = load the online data (data on this device is replaced).\nCancel = replace the online data with the data on this device.");
+    if (useCloud) {
+      data = Object.assign(emptyData(), cloud);
+      writeStore("localStorage", "set_data", JSON.stringify(data));
+      writeStore("localStorage", "set_dirty", null);
+    }
+    writeStore("localStorage", "set_owner", u.id);
+    if (useCloud) setSync("Synced ✓");
+    else { writeStore("localStorage", "set_dirty", "1"); await pushNow(); }
+  } catch (e) { setSync("Could not reach cloud"); }
+  closeAuth(); render();
+}
+
+/* ----- login window ----- */
+function openAuth() { if (!sb) return toast("Cloud is not configured yet.", true); $("#authMsg").textContent = ""; $("#authModal").classList.add("open"); }
+function closeAuth() { $("#authModal").classList.remove("open"); }
+function authMsg(text, bad) { const m = $("#authMsg"); m.textContent = text; m.style.color = bad ? "var(--bad)" : "var(--good)"; }
+
+forms.auth = async (v) => {
+  if (!sb) return;
+  authMsg("Signing in...");
+  const { error } = await sb.auth.signInWithPassword({ email: v.email.trim(), password: v.password });
+  if (error) authMsg(error.message, true);
+};
+async function signUp() {
+  const f = $("#authForm").elements;
+  if (!f.email.value.trim() || f.password.value.length < 8) return authMsg("Enter an email and a password of at least 8 characters.", true);
+  authMsg("Creating account...");
+  const { data: r, error } = await sb.auth.signUp({ email: f.email.value.trim(), password: f.password.value });
+  if (error) return authMsg(error.message, true);
+  if (!r.session) authMsg("Account created. Check your email to confirm it, then sign in.");
+}
+async function signOut() {
+  if (readStore("localStorage", "set_dirty") === "1") await pushNow(); // send last changes first
+  await sb.auth.signOut();
+}
+
+document.addEventListener("click", (e) => {
+  const id = e.target.closest("button, #authModal")?.id;
+  if (id === "inBtn") openAuth();
+  if (id === "outBtn") signOut();
+  if (id === "signUpBtn") signUp();
+  if (id === "closeAuth" || e.target.id === "authModal") closeAuth();
+});
+window.addEventListener("online", () => { if (readStore("localStorage", "set_dirty") === "1") pushNow(); });
+document.addEventListener("visibilitychange", () => { if (document.hidden && readStore("localStorage", "set_dirty") === "1") pushNow(); });
+
+if (sb) {
+  // setTimeout avoids a known Supabase deadlock when calling the database inside this callback
+  sb.auth.onAuthStateChange((event, session) => setTimeout(() => {
+    if (session && (!user || user.id !== session.user.id)) startSync(session.user);
+    else if (!session && event === "SIGNED_OUT") {
+      user = null;
+      ["set_data", "set_dirty", "set_owner"].forEach(k => writeStore("localStorage", k, null)); // clear shared-computer data
+      if (!isDemo) data = emptyData();
+      renderAcct(); render();
+    }
+  }, 0));
+}
+renderAcct();
+
+// Start the app
+if (readStore("localStorage", "set_theme") === "dark") document.body.classList.add("dark");
+render();
+</script>
+</body>
+</html>
